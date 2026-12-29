@@ -163,20 +163,22 @@ textarea { resize: vertical; min-height: 80px; }
 .sig-placeholder { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #ccc; font-size: 14px; pointer-events: none; text-align: center; }
 .sig-placeholder .sig-icon { font-size: 28px; margin-bottom: 4px; }
 
-/* ===== Fullscreen Signature ===== */
-.sig-fs-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10000; background: #fff; flex-direction: column; }
-.sig-fs-overlay.active { display: flex; }
-.sig-fs-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); border-bottom: 1px solid var(--border); background: #fff; flex-shrink: 0; }
-.sig-fs-header .fs-title { font-size: 14px; font-weight: 600; color: var(--patient-primary-dark); }
-.sig-fs-actions { display: flex; gap: 8px; }
-.sig-fs-actions button { font-family: inherit; font-size: 13px; padding: 7px 14px; border-radius: 6px; cursor: pointer; }
+/* ===== Fullscreen Signature (横向铺满) ===== */
+.sig-fs-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10000; background: #fafbfc; overflow: hidden; }
+.sig-fs-overlay.active { display: block; }
+.sig-fs-stage { position: absolute; top: 0; left: 0; display: flex; flex-direction: column; background: #fafbfc; transform-origin: 0 0; }
+.sig-fs-canvas-wrap { position: relative; flex: 1; min-height: 0; background: #fafbfc; overflow: hidden; }
+.sig-fs-canvas-wrap canvas { display: block; touch-action: none; }
+.sig-fs-footer { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--border); }
+.sig-fs-hint { font-size: 12px; color: var(--text-light); }
+.sig-fs-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.sig-fs-actions button { font-family: inherit; font-size: 14px; padding: 10px 20px; border-radius: 8px; cursor: pointer; }
 .sig-fs-clear { background: #f5f5f5; border: 1px solid var(--border); color: var(--text-light); }
 .sig-fs-clear:active { background: #e0e0e0; }
 .sig-fs-done { background: var(--patient-primary); border: 1px solid var(--patient-primary-dark); color: #fff; font-weight: 600; }
 .sig-fs-done:active { background: var(--patient-primary-dark); }
-.sig-fs-canvas-wrap { position: relative; flex: 1; min-height: 0; background: #fafbfc; overflow: hidden; }
-.sig-fs-canvas-wrap canvas { display: block; touch-action: none; }
-.sig-fs-tip { flex-shrink: 0; text-align: center; font-size: 12px; color: var(--text-light); padding: 8px 10px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--border); }
+.sig-fs-rotatetip { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; padding: 12px 20px; border-radius: 20px; background: rgba(0,0,0,0.55); color: #fff; font-size: 14px; text-align: center; pointer-events: none; white-space: nowrap; }
+.sig-fs-overlay.rotated .sig-fs-rotatetip { display: block; }
 
 /* ===== Image Upload ===== */
 .upload-area { border: 2px dashed var(--border); border-radius: 8px; padding: 16px; text-align: center; cursor: pointer; transition: border-color 0.2s, background 0.2s; background: #fafbfc; }
@@ -628,21 +630,23 @@ textarea { resize: vertical; min-height: 80px; }
 
 <!-- ===== Patient Signature Fullscreen ===== -->
 <div class="sig-fs-overlay" id="p-sig-fs">
-  <div class="sig-fs-header">
-    <span class="fs-title">请在下方区域手写签名</span>
-    <div class="sig-fs-actions">
-      <button class="sig-fs-clear" onclick="clearFsSig()">清除重签</button>
-      <button class="sig-fs-done" onclick="closePatientSigFullscreen()">完成签名</button>
+  <div class="sig-fs-stage" id="p-fs-stage">
+    <div class="sig-fs-canvas-wrap" id="p-fs-wrap">
+      <canvas id="p-fs-canvas"></canvas>
+      <div class="sig-placeholder" id="p-fs-placeholder">
+        <div class="sig-icon">&#9998;</div>
+        <div>在此手写签名</div>
+      </div>
+    </div>
+    <div class="sig-fs-footer" id="p-fs-footer">
+      <span class="sig-fs-hint">横屏书写，写完后点「完成签名」</span>
+      <div class="sig-fs-actions">
+        <button class="sig-fs-clear" onclick="clearFsSig()">清除重签</button>
+        <button class="sig-fs-done" onclick="closePatientSigFullscreen()">完成签名</button>
+      </div>
     </div>
   </div>
-  <div class="sig-fs-canvas-wrap" id="p-fs-wrap">
-    <canvas id="p-fs-canvas"></canvas>
-    <div class="sig-placeholder" id="p-fs-placeholder">
-      <div class="sig-icon">&#9998;</div>
-      <div>在此手写签名</div>
-    </div>
-  </div>
-  <div class="sig-fs-tip">横屏书写空间更大，写完后点「完成签名」返回</div>
+  <div class="sig-fs-rotatetip">&#8634; 请将手机横过来（向左转）书写</div>
 </div>
 
 <!-- Embedded Libraries -->
@@ -3756,10 +3760,11 @@ SignaturePad.prototype.applySize = function(width, height) {
   this.ctx.lineJoin = 'round';
 };
 SignaturePad.prototype.getPos = function(e) {
-  var rect = this.canvas.getBoundingClientRect();
   var cx, cy;
   if (e.touches && e.touches.length > 0) { cx = e.touches[0].clientX; cy = e.touches[0].clientY; }
   else { cx = e.clientX; cy = e.clientY; }
+  if (this.posMapper) return this.posMapper(cx, cy);
+  var rect = this.canvas.getBoundingClientRect();
   return { x: cx - rect.left, y: cy - rect.top };
 };
 SignaturePad.prototype.start = function(e) {
@@ -3890,12 +3895,37 @@ function mapStrokes(strokes, fn) {
   return out;
 }
 
-function fsCanvasSize() {
-  var wrap = document.getElementById('p-fs-wrap');
-  var rect = wrap.getBoundingClientRect();
-  var w = rect.width || window.innerWidth;
-  var h = rect.height || Math.max(200, window.innerHeight - 120);
-  return { w: w, h: h };
+// 横向舞台铺满当前屏幕；竖屏时把横向舞台旋转 90°，横屏时直接铺满
+var patientFsRotated = false;
+function layoutFsStage() {
+  var overlay = document.getElementById('p-sig-fs');
+  var stage = document.getElementById('p-fs-stage');
+  var footer = document.getElementById('p-fs-footer');
+  var vw = window.innerWidth;
+  var vh = window.innerHeight;
+  var rotated = vh > vw;
+  var LW = rotated ? vh : vw;   // 横向舞台宽（逻辑）
+  var LH = rotated ? vw : vh;   // 横向舞台高（逻辑）
+  stage.style.width = LW + 'px';
+  stage.style.height = LH + 'px';
+  stage.style.transform = rotated ? ('translate(' + vw + 'px, 0) rotate(90deg)') : 'none';
+  if (overlay.classList.toggle) overlay.classList.toggle('rotated', rotated);
+  else if (rotated) overlay.classList.add('rotated'); else overlay.classList.remove('rotated');
+  var footerH = footer.offsetHeight || 60;
+  var canvasW = LW;
+  var canvasH = Math.max(60, LH - footerH);
+  patientFsRotated = rotated;
+  return { canvasW: canvasW, canvasH: canvasH, rotated: rotated };
+}
+
+// 屏幕事件坐标 -> 全屏画布逻辑坐标
+function fsPosMapper(cx, cy) {
+  if (patientFsRotated) {
+    // 旋转 90° 后：逻辑 (x, y) 显示在屏幕 (vw - y, x)
+    return { x: cy, y: window.innerWidth - cx };
+  }
+  var rect = patientFsPad.canvas.getBoundingClientRect();
+  return { x: cx - rect.left, y: cy - rect.top };
 }
 
 function makeFsView(mainW, mainH, W, H) {
@@ -3937,14 +3967,15 @@ function openPatientSigFullscreen() {
   overlay.classList.add('active');
   document.body.style.overflow = 'hidden';
 
-  var size = fsCanvasSize();
+  var dims = layoutFsStage();
   var mainW = patientSigPad.width, mainH = patientSigPad.height;
   if (!patientFsPad) {
     patientFsPad = new SignaturePad('p-fs-canvas', 'p-fs-placeholder', { lineWidth: 3 });
   }
-  patientFsView = makeFsView(mainW, mainH, size.w, size.h);
+  patientFsPad.posMapper = fsPosMapper;
+  patientFsView = makeFsView(mainW, mainH, dims.canvasW, dims.canvasH);
   var view = patientFsView;
-  patientFsPad.resize(size.w, size.h, 3);
+  patientFsPad.resize(dims.canvasW, dims.canvasH, 3);
   patientFsPad.setStrokes(mapStrokes(patientSigPad.strokes, function(p) {
     return { x: p.x * view.s + view.ox, y: p.y * view.s + view.oy };
   }), 3);
@@ -3971,17 +4002,19 @@ function openPatientSigFullscreen() {
 
 function handlePatientFsResize() {
   if (!patientFsPad || !patientFsView) return;
-  var size = fsCanvasSize();
+  var overlay = document.getElementById('p-sig-fs');
+  if (!overlay.classList.contains('active')) return;
+  var dims = layoutFsStage();
   var oldView = patientFsView;
-  var newView = makeFsView(oldView.mainW, oldView.mainH, size.w, size.h);
+  var newView = makeFsView(oldView.mainW, oldView.mainH, dims.canvasW, dims.canvasH);
   var strokes = mapStrokes(patientFsPad.strokes, function(p) {
     var mx = (p.x - oldView.ox) / oldView.s;
     var my = (p.y - oldView.oy) / oldView.s;
     return { x: mx * newView.s + newView.ox, y: my * newView.s + newView.oy };
   });
-  strokes = fitStrokesToBox(strokes, size.w, size.h);
+  strokes = fitStrokesToBox(strokes, dims.canvasW, dims.canvasH);
   patientFsView = newView;
-  patientFsPad.resize(size.w, size.h, 3);
+  patientFsPad.resize(dims.canvasW, dims.canvasH, 3);
   patientFsPad.setStrokes(strokes, 3);
 }
 
@@ -3992,6 +4025,7 @@ function closePatientSigFullscreen() {
     var W = patientFsPad.width, H = patientFsPad.height;
     var view = patientFsView || makeFsView(patientSigPad.width, patientSigPad.height, W, H);
     var mainW = patientSigPad.width, mainH = patientSigPad.height;
+    // 横向舞台记录的笔迹旋正后换算回原签名框坐标系，再等比缩放排入
     var mapped = mapStrokes(patientFsPad.strokes, function(p) {
       return { x: (p.x - view.ox) / view.s, y: (p.y - view.oy) / view.s };
     });
